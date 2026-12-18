@@ -1118,6 +1118,27 @@ $("salir").onclick=async()=>{ await sbc.auth.signOut(); location.reload(); };
   if(data.session) start(data.session); else { $("login").hidden=false; $("lUser").focus(); }
 })();
 
+// Carga única (dic. 2026): los ahorros en dólares que Modesta tenía al 18/12/2026, según el grupo de hermanos.
+// Se cargan como cuentas en dólares con su saldo a esa fecha. Una marca en "ajustes" evita cargarlos dos veces,
+// y si ya existe alguna cuenta en dólares no se toca nada, para no contar dos veces la misma plata.
+async function cargarAhorrosUsd(){
+  try{
+    const marca="ahorros-usd-2026-12-18";
+    const {data:ya,error:e1}=await sbc.from("docs").select("id").eq("coleccion","ajustes").eq("id",marca).maybeSingle(); if(e1||ya) return;
+    const {data:cs,error:e2}=await sbc.from("docs").select("data").eq("coleccion","cuentas"); if(e2) return;
+    if((cs||[]).some(c=>c.data && c.data.moneda==="USD" && c.data.tipo!=="credito")) return;
+    const desde="2026-12-18", c=(id,tipo,nombre,saldo,orden)=>({coleccion:"cuentas",id,data:{tipo,nombre,banco:"",moneda:"USD",saldoInicial:saldo,desde,orden}});
+    const filas=[
+      c("usd-temporada","efectivo","Dólares de la temporada",20000,90),
+      c("usd-torneos","efectivo","Dólares de los torneos",5000,91),
+      c("usd-ahorro-hermano","efectivo","Dólares que le ahorró un hermano",5500,92),
+      c("usd-banco","banco","Banco en dólares",4109,93),
+      {coleccion:"ajustes",id:marca,data:{hecho:new Date().toISOString(),total:34609}},
+    ];
+    await sbc.from("docs").upsert(filas,{onConflict:"coleccion,id",ignoreDuplicates:true});
+  }catch(e){ console.warn("No se pudieron cargar los ahorros en dólares",e); }
+}
+
 function start(session){
   const u=(session.user.email||"").split("@")[0];
   myId=u; $("who").textContent=NOMBRES[u]||u;
@@ -1132,6 +1153,7 @@ function start(session){
     s.textContent="No se pudieron traer los datos (los datos no se perdieron). Revisen internet y recarguen la página; si sigue igual, avisen a Adrián."+(e&&e.message? " Detalle: "+e.message : "");
   };
   sbc.auth.onAuthStateChange(ev=>{ if(ev==="SIGNED_OUT") location.reload(); });
+  cargarAhorrosUsd();
   const S=v=>String(v??"");
   db.collection("movimientos").orderBy("fecha","desc").onSnapshot(snap=>{
     movs=snap.docs.map(d=>{const x=d.data()||{}; return {id:d.id, tipo:x.tipo==="out"?"out":"in", monto:Number(x.monto)||0, fecha:S(x.fecha), categoria:S(x.categoria), nota:S(x.nota), cuenta:S(x.cuenta), casa:S(x.casa), compromiso:S(x.compromiso), resumen:S(x.resumen), periodo:S(x.periodo), moneda:x.moneda==="USD"?"USD":x.moneda==="ARS"?"ARS":"", cambio:S(x.cambio), cotizacion:Number(x.cotizacion)||0, autor:x.autor||null, creado:S(x.creado)};});
